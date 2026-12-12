@@ -1,56 +1,102 @@
 module GridPaths
-  ( gridPaths
+  ( Step (..)
+  , Cell (..)
+  , Path
+  , generatePaths
+  , countGeneratedPaths
+  , generatePathsWithObstacles
   , countPathsWithObstacles
+  , combinatorialPaths
+  , verifyFormula
   ) where
 
-import Data.Array ((!), Array, array)
+-- | Movement directions: Right (R) or Down (D).
+data Step = R | D
+  deriving (Show, Eq)
 
--- | On an unobstructed r x c grid, from point (0,0) to point (r-1,c-1)
--- | Calculates the number of paths traveled only by moving to the right and down.
+-- | Grid cell state: Traversable (Empty) or Obstacle (Blocked).
+data Cell = Empty | Blocked
+  deriving (Show, Eq)
 
-gridPaths :: Int -> Int -> Integer
-gridPaths r c
-  | r <= 0 || c <= 0 = 0
-  | otherwise        = last (foldl nextRow firstRow [2 .. r])
+-- | A valid path from the top-left start cell to the bottom-right goal cell.
+type Path = [Step]
+
+-- | Generates ALL valid paths from (0, 0) to (rows - 1, cols - 1)
+-- | in an obstacle-free grid using only Right (R) and Down (D) moves.
+-- |
+-- | Duplicate avoidance strategy: At each step, the recursion advances strictly
+-- | forward either right (c + 1) or down (r + 1). Because there are no backward
+-- | moves or cycles, and each unique step sequence maps one-to-one to a unique
+-- | sequence of coordinates, no path is ever generated more than once.
+generatePaths :: Int -> Int -> [Path]
+generatePaths rows cols
+  | rows <= 0 || cols <= 0 = []
+  | otherwise              = go 0 0
   where
-    firstRow :: [Integer]
-    firstRow = replicate c 1
+    targetR = rows - 1
+    targetC = cols - 1
 
-    nextRow :: [Integer] -> Int -> [Integer]
-    nextRow prevRow _ = scanl1 (+) prevRow
-    
--- | True = Passable, False = Obstructed. Calculates the number of paths on a 2D grid.
+    go :: Int -> Int -> [Path]
+    go r c
+      | r == targetR && c == targetC = [[]]
+      | r > targetR || c > targetC   = []
+      | otherwise =
+          [ R : p | c < targetC, p <- go r (c + 1) ]
+          ++
+          [ D : p | r < targetR, p <- go (r + 1) c ]
 
-countPathsWithObstacles :: [[Bool]] -> Integer
-countPathsWithObstacles grid
-  | null grid || null (head grid) = 0
-  | not (gridArr ! (0, 0)) || not (gridArr ! (maxR, maxC)) = 0
-  | otherwise = dp ! (maxR, maxC)
+-- | Returns the total number of generated valid paths in an obstacle-free grid.
+countGeneratedPaths :: Int -> Int -> Int
+countGeneratedPaths rows cols = length (generatePaths rows cols)
+
+-- | Generates all valid paths from (0, 0) to the bottom-right corner
+-- | in a 2D grid containing obstacles (Blocked cells).
+generatePathsWithObstacles :: [[Cell]] -> [Path]
+generatePathsWithObstacles grid
+  | not isValidGrid = []
+  | cellAt 0 0 == Blocked || cellAt targetR targetC == Blocked = []
+  | otherwise = go 0 0
   where
     rows = length grid
-    cols = length (head grid)
-    maxR = rows - 1
-    maxC = cols - 1
+    cols = if null grid then 0 else length (head grid)
+    isValidGrid = rows > 0 && cols > 0 && all (\row -> length row == cols) grid
+    targetR = rows - 1
+    targetC = cols - 1
 
-    gridArr :: Array (Int, Int) Bool
-    gridArr = array ((0, 0), (maxR, maxC))
-      [ ((r, c), (grid !! r) !! c)
-      | r <- [0 .. maxR]
-      , c <- [0 .. maxC]
-      ]
+    cellAt :: Int -> Int -> Cell
+    cellAt r c = (grid !! r) !! c
 
-    dp :: Array (Int, Int) Integer
-    dp = array ((0, 0), (maxR, maxC))
-      [ ((r, c), ways r c)
-      | r <- [0 .. maxR]
-      , c <- [0 .. maxC]
-      ]
+    go :: Int -> Int -> [Path]
+    go r c
+      | r > targetR || c > targetC   = []
+      | cellAt r c == Blocked        = []
+      | r == targetR && c == targetC = [[]]
+      | otherwise =
+          map (R :) (go r (c + 1))
+          ++
+          map (D :) (go (r + 1) c)
 
-    ways :: Int -> Int -> Integer
-    ways r c
-      | not (gridArr ! (r, c)) = 0
-      | r == 0 && c == 0          = 1
-      | otherwise                 = fromUp + fromLeft
+-- | Returns the total number of valid paths in a grid with obstacles.
+countPathsWithObstacles :: [[Cell]] -> Int
+countPathsWithObstacles grid = length (generatePathsWithObstacles grid)
+
+-- | Computes the theoretical number of paths in an obstacle-free r x c grid
+-- | using the binomial coefficient C((r - 1) + (c - 1), r - 1).
+combinatorialPaths :: Int -> Int -> Integer
+combinatorialPaths rows cols
+  | rows <= 0 || cols <= 0 = 0
+  | otherwise              = choose (n + k) k
+  where
+    n = rows - 1
+    k = cols - 1
+
+    choose :: Int -> Int -> Integer
+    choose total r = goComb total (min r (total - r))
       where
-        fromUp   = if r > 0 then dp ! (r - 1, c) else 0
-        fromLeft = if c > 0 then dp ! (r, c - 1) else 0
+        goComb _ 0 = 1
+        goComb m i = (goComb (m - 1) (i - 1) * fromIntegral m) `div` fromIntegral i
+
+-- | Verifies that the generated path count matches the combinatorial formula.
+verifyFormula :: Int -> Int -> Bool
+verifyFormula rows cols =
+  toInteger (countGeneratedPaths rows cols) == combinatorialPaths rows cols
